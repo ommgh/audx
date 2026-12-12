@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@audio-ui/react": "^0.0.7",
+    "@audio-ui/utils": "file:./vendor/audio-ui-utils",
     "@base-ui/react": "^1.4.0",
     "@dodopayments/better-auth": "^1.6.2",
     "@hookform/resolvers": "^5.2.2",
