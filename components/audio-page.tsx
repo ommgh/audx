@@ -1,5 +1,6 @@
 "use client";
 
+import type { SoundPatch } from "@litlab/audx";
 import { usePatch } from "@litlab/audx/react";
 import {
 	useCallback,
@@ -33,13 +34,25 @@ export function AudioPage({ items, themes }: AudioPageProps) {
 	const [theme, setTheme] = useState(themes[0]?.name ?? "minimal");
 	const [category, setCategory] = useState<string | null>(null);
 	const [isPending, startTransition] = useTransition();
-	const patch = usePatch(`/api/audio/theme/${theme}`);
 	const playInteraction = useInteractionSound();
 
 	const themeItems = useMemo(
 		() => items.filter((item) => item.theme === theme),
 		[items, theme],
 	);
+
+	// Every item already carries its sound definition, so build the patch in
+	// memory: hover previews play on the first render, with no network round trip.
+	const themePatch = useMemo<SoundPatch>(
+		() => ({
+			name: theme,
+			sounds: Object.fromEntries(
+				themeItems.map((item) => [item.meta.semanticName, item.definition]),
+			),
+		}),
+		[theme, themeItems],
+	);
+	const patch = usePatch(themePatch);
 
 	const categories: CategoryCount[] = useMemo(
 		() => getCategoriesForItems(themeItems),
