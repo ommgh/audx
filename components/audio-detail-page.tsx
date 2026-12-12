@@ -1,5 +1,6 @@
 "use client";
 
+import type { SoundPatch } from "@litlab/audx";
 import { usePatch } from "@litlab/audx/react";
 import { RiArrowLeftSLine } from "@remixicon/react";
 import Link from "next/link";
@@ -21,7 +22,15 @@ interface AudioDetailPageProps {
 }
 
 export function SoundDetailPage({ audio, otherThemes }: AudioDetailPageProps) {
-	const patch = usePatch(`/api/audio/theme/${audio.meta.theme}`);
+	// Play straight from the definition the page already has, no fetch needed.
+	const soundPatch = useMemo<SoundPatch>(
+		() => ({
+			name: audio.meta.theme,
+			sounds: { [audio.meta.semanticName]: audio.definition },
+		}),
+		[audio],
+	);
+	const patch = usePatch(soundPatch);
 	const [playState, setPlayState] = useState<PlayState>("idle");
 	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 

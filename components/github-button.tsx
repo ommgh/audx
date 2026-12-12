@@ -1,40 +1,54 @@
 import { unstable_cache } from "next/cache";
 
-const DEFAULT_STARS = 0;
-const CACHE_TIME = 86_400; // 1 day
+const REPO_API_URL = "https://api.github.com/repos/ommgh/audx";
+const CACHE_TIME = 3600; // 1 hour
 
+const requestRepo = (token?: string) =>
+	fetch(REPO_API_URL, {
+		headers: {
+			Accept: "application/vnd.github+json",
+			...(token ? { Authorization: `Bearer ${token}` } : {}),
+		},
+		cache: "no-store",
+	});
+
+// Throws on failure so unstable_cache never stores a bad result: a failed
+// lookup used to be cached as 0 stars for a whole day.
 const fetchGithubStars = async (): Promise<number> => {
+	const token = process.env.GITHUB_TOKEN?.trim();
+	let res = await requestRepo(token);
+	// A missing, expired or revoked token gets a 401; public repo data
+	// doesn't need one, so retry anonymously.
+	if (token && (res.status === 401 || res.status === 403)) {
+		res = await requestRepo();
+	}
+	if (!res.ok) throw new Error(`GitHub API responded ${res.status}`);
+
+	const data: { stargazers_count?: unknown } = await res.json();
+	if (typeof data.stargazers_count !== "number") {
+		throw new Error("GitHub API response has no stargazers_count");
+	}
+	return data.stargazers_count;
+};
+
+const getCachedGithubStars = unstable_cache(
+	fetchGithubStars,
+	["github-stars-v2"],
+	{ revalidate: CACHE_TIME },
+);
+
+const getGithubStars = async (): Promise<number | null> => {
 	try {
-		const res = await fetch("https://api.github.com/repos/ommgh/audx", {
-			headers: {
-				Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
-			},
-		});
-
-		if (!res.ok) {
-			return DEFAULT_STARS;
-		}
-
-		const data = await res.json();
-
-		return data.stargazers_count < DEFAULT_STARS
-			? DEFAULT_STARS
-			: data.stargazers_count;
+		return await getCachedGithubStars();
 	} catch (error) {
 		console.error("Failed to fetch GitHub stars:", error);
-		return DEFAULT_STARS;
+		return null;
 	}
 };
 
-const getGithubStars = unstable_cache(fetchGithubStars, ["github-stars"], {
-	revalidate: CACHE_TIME,
-});
-
 const GithubStartsButton = async () => {
-	const stars =
-		process.env.NODE_ENV === "production"
-			? await getGithubStars()
-			: DEFAULT_STARS;
+	const stars = await getGithubStars();
+	const label = stars === null ? "Star" : stars.toLocaleString();
 
 	return (
 		<a
@@ -45,7 +59,9 @@ const GithubStartsButton = async () => {
 			target="_blank"
 		>
 			<span className="sr-only">
-				Star on GitHub ({stars.toLocaleString()} stars)
+				{stars === null
+					? "Star on GitHub"
+					: `Star on GitHub (${stars.toLocaleString()} stars)`}
 			</span>
 			<svg
 				aria-hidden="true"
@@ -72,7 +88,7 @@ const GithubStartsButton = async () => {
 				aria-hidden="true"
 				className="font-sans text-black text-sm tabular-nums tracking-[-0.4px] [text-shadow:-0.1px_0_0_currentColor,0.1px_0_0_currentColor] dark:text-white"
 			>
-				{stars.toLocaleString()}
+				{label}
 			</span>
 			<svg
 				aria-hidden="true"

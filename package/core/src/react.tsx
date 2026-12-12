@@ -288,8 +288,10 @@ const emptyPatch: AudioPatch = {
  * {@link SoundProvider}'s enabled/volume state and reduced-motion preference.
  * While the patch is loading, an empty no-op patch is returned (`ready: false`).
  *
- * @param source - URL string or in-memory {@link SoundPatch} object
- * @returns An `AudioPatch` (initially empty until loaded)
+ * @param source - URL string or in-memory {@link SoundPatch} object. An
+ *   in-memory patch is playable on the first render; keep its reference stable
+ *   (e.g. with `useMemo`) so it isn't rebuilt on every render.
+ * @returns An `AudioPatch` (initially empty until a URL patch has loaded)
  *
  * @example
  * ```tsx
@@ -302,9 +304,14 @@ export function usePatch(source: string | SoundPatch): AudioPatch {
 	const { state } = use(SoundContext);
 	const reducedMotion = usePrefersReducedMotion();
 
-	const [patch, setPatch] = useState<AudioPatch | null>(() =>
-		typeof source !== "string" ? createPatchInstance(source) : null,
+	// In-memory patches are ready on the first render and follow `source`
+	// when it changes. Memoize the object you pass, or it is rebuilt each render.
+	const inlinePatch = useMemo(
+		() => (typeof source === "string" ? null : createPatchInstance(source)),
+		[source],
 	);
+	const [fetchedPatch, setFetchedPatch] = useState<AudioPatch | null>(null);
+	const patch = inlinePatch ?? fetchedPatch;
 
 	const stateRef = useRef(state);
 	stateRef.current = state;
@@ -317,7 +324,7 @@ export function usePatch(source: string | SoundPatch): AudioPatch {
 		let cancelled = false;
 		loadPatch(source)
 			.then((p) => {
-				if (!cancelled) setPatch(p);
+				if (!cancelled) setFetchedPatch(p);
 			})
 			.catch(() => {});
 		return () => {
