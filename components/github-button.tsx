@@ -12,9 +12,14 @@ const requestRepo = (token?: string) =>
 		cache: "no-store",
 	});
 
-// Throws on failure so unstable_cache never stores a bad result: a failed
-// lookup used to be cached as 0 stars for a whole day.
-const fetchGithubStars = async (): Promise<number> => {
+// The header renders on hundreds of prerendered pages. Share one in-flight
+// lookup and back off after a failure, so a build (or a rate-limited IP)
+// makes one request per worker instead of one per page.
+const FAILURE_BACKOFF_MS = 5 * 60_000;
+let inFlight: Promise<number> | null = null;
+let lastFailureAt = 0;
+
+const lookupStars = async (): Promise<number> => {
 	const token = process.env.GITHUB_TOKEN?.trim();
 	let res = await requestRepo(token);
 	// A missing, expired or revoked token gets a 401; public repo data
@@ -31,20 +36,35 @@ const fetchGithubStars = async (): Promise<number> => {
 	return data.stargazers_count;
 };
 
+// Throws on failure so unstable_cache never stores a bad result: a failed
+// lookup used to be cached as 0 stars for a whole day.
+const fetchGithubStars = (): Promise<number> => {
+	if (Date.now() - lastFailureAt < FAILURE_BACKOFF_MS) {
+		return Promise.reject(new Error("GitHub stars lookup backing off"));
+	}
+	inFlight ??= lookupStars()
+		.catch((error) => {
+			lastFailureAt = Date.now();
+			console.error("Failed to fetch GitHub stars:", error);
+			throw error;
+		})
+		.finally(() => {
+			inFlight = null;
+		});
+	return inFlight;
+};
+
+// Always go through unstable_cache, even while backing off: calling it is
+// what gives the page its hourly revalidation, so a failed lookup at build
+// time is retried instead of being frozen into static HTML.
 const getCachedGithubStars = unstable_cache(
 	fetchGithubStars,
 	["github-stars-v2"],
 	{ revalidate: CACHE_TIME },
 );
 
-const getGithubStars = async (): Promise<number | null> => {
-	try {
-		return await getCachedGithubStars();
-	} catch (error) {
-		console.error("Failed to fetch GitHub stars:", error);
-		return null;
-	}
-};
+const getGithubStars = (): Promise<number | null> =>
+	getCachedGithubStars().catch(() => null);
 
 const GithubStartsButton = async () => {
 	const stars = await getGithubStars();
